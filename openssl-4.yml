@@ -14,13 +14,18 @@
 # `openssl` CLI, no provider modules. The default and base providers are built into
 # libcrypto; the legacy provider is not shipped (MODULESDIR would point at /app/lib,
 # which is not where a consumer unpacks this). --openssldir is the runtime's own
-# /etc/pki/tls, so certificates (cert.pem, certs/) and openssl.cnf are the runtime's;
-# its openssl.cnf only activates the built-in default provider, which OpenSSL 4
-# reads fine.
+# /etc/pki/tls, so the CA store (cert.pem, certs/) is the runtime's.
 #
-# Consumers unpack it as extra-data into /app/extra/openssl-4 and put
-# /app/extra/openssl-4/lib on LD_LIBRARY_PATH in the app's wrapper. The sonames
-# differ from the runtime's, so it shadows nothing.
+# The runtime's openssl.cnf is NOT usable: its [openssl_init] loads the pkcs11
+# engine, engines are gone in OpenSSL 4, and `config_diagnostics = 1` makes that
+# fatal, so every TLS connection fails ("error sending request"). The stack ships
+# etc/openssl.cnf, which only activates the built-in default provider.
+#
+# Consumers unpack it as extra-data into /app/extra/openssl-4 and, in the app's
+# wrapper, put /app/extra/openssl-4/lib on LD_LIBRARY_PATH and set
+# OPENSSL_CONF=/app/extra/openssl-4/etc/openssl.cnf. The sonames differ from the
+# runtime's, so it shadows nothing; OPENSSL_CONF is also read by any OpenSSL 3 in
+# the same process, which then loses only the runtime's pkcs11 engine.
 
 # Every release of this stack is cut for these arches together (release workflow).
 # release-arches: x86_64 aarch64
@@ -44,10 +49,26 @@ modules:
       # build_libs: only the shared libraries, not the apps/ CLI or providers.
       - make -j${FLATPAK_BUILDER_N_JOBS:-4} build_libs
       # By hand rather than `make install_sw`, which would add headers, pkg-config,
-      # the CLI and an /app/etc tree.
+      # the CLI and its sample /app/etc tree.
       - install -Dm755 libssl.so.4 /app/lib/libssl.so.4
       - install -Dm755 libcrypto.so.4 /app/lib/libcrypto.so.4
+      - install -Dm644 openssl.cnf /app/etc/openssl.cnf
     sources:
       - type: archive
         url: https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz
         sha256: cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62
+      - type: inline
+        dest-filename: openssl.cnf
+        contents: |
+          # OPENSSL_CONF for the openssl-4 stack: the runtime's openssl.cnf loads an
+          # engine, which OpenSSL 4 cannot, and fails every TLS connection.
+          openssl_conf = openssl_init
+
+          [openssl_init]
+          providers = provider_sect
+
+          [provider_sect]
+          default = default_sect
+
+          [default_sect]
+          activate = 1

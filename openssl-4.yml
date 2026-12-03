@@ -1,0 +1,53 @@
+# OpenSSL 4.x shared libraries (libssl.so.4, libcrypto.so.4) for FlatPark payloads
+# built on a host that already moved to OpenSSL 4.
+#
+# Why this exists: the runtimes still ship OpenSSL 3 (libssl.so.3). A vendor binary
+# linked on a distribution with OpenSSL 4 has `NEEDED libssl.so.4` and versioned
+# OPENSSL_4.0.0 symbols, so it dies at load time ("error while loading shared
+# libraries: libssl.so.4"). OpenSSL 4 changed the soname, so no symlink onto .so.3
+# can stand in. First consumer: com.pocoguy.Muse (Mixtapes 2026-10-31.2 onward,
+# flatpark/flatpark#1723).
+#
+# Drop this stack once the runtimes ship OpenSSL 4 themselves.
+#
+# Scope is runtime-only: the two shared libraries, no headers, no pkg-config, no
+# `openssl` CLI, no provider modules. The default and base providers are built into
+# libcrypto; the legacy provider is not shipped (MODULESDIR would point at /app/lib,
+# which is not where a consumer unpacks this). --openssldir is the runtime's own
+# /etc/pki/tls, so certificates (cert.pem, certs/) and openssl.cnf are the runtime's;
+# its openssl.cnf only activates the built-in default provider, which OpenSSL 4
+# reads fine.
+#
+# Consumers unpack it as extra-data into /app/extra/openssl-4 and put
+# /app/extra/openssl-4/lib on LD_LIBRARY_PATH in the app's wrapper. The sonames
+# differ from the runtime's, so it shadows nothing.
+
+# Every release of this stack is cut for these arches together (release workflow).
+# release-arches: x86_64 aarch64
+id: org.flatpark.Prebuilt.OpenSSL4
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: /usr/bin/true
+build-options:
+  # no-debuginfo alone leaves DWARF in every library; strip explicitly.
+  no-debuginfo: true
+  strip: true
+
+modules:
+  - name: openssl-4
+    buildsystem: simple
+    build-commands:
+      # no-ssl3 / no-engine are no-ops in 4.x (both removed upstream), so they are
+      # not passed. no-comp drops TLS compression (CRIME). no-docs skips the man pages.
+      - ./Configure --prefix=/app --libdir=lib --openssldir=/etc/pki/tls shared no-tests no-comp no-docs
+      # build_libs: only the shared libraries, not the apps/ CLI or providers.
+      - make -j${FLATPAK_BUILDER_N_JOBS:-4} build_libs
+      # By hand rather than `make install_sw`, which would add headers, pkg-config,
+      # the CLI and an /app/etc tree.
+      - install -Dm755 libssl.so.4 /app/lib/libssl.so.4
+      - install -Dm755 libcrypto.so.4 /app/lib/libcrypto.so.4
+    sources:
+      - type: archive
+        url: https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz
+        sha256: cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62

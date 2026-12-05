@@ -16,8 +16,8 @@ git tag + commit) and carries the patches verbatim, so a release can be
 reproduced and audited from the tag alone. Release notes name the workflow run
 and commit that produced the artifact.
 
-`main` is linear: pull requests are squash-merged, never merged with a merge
-commit, and releases are cut only from `main`, so every release tag
+`main` is linear: pull requests are squash-merged (the repository allows
+nothing else), and releases are cut only from `main`, so every release tag
 points at a commit of `main`.
 
 Every stack is built with `no-debuginfo: true` **and** `strip: true`. The first

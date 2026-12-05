@@ -24,6 +24,7 @@
 # Every release of this stack is cut for these arches together (release workflow).
 # x86_64 only until leptonica is cut for aarch64 and pinned per arch below.
 # release-arches: x86_64
+# release-tag: tesseract-v2
 id: org.flatpark.Prebuilt.Tesseract
 runtime: org.gnome.Platform
 runtime-version: "51"

@@ -40,6 +40,7 @@
 
 # Every release of this stack is cut for these arches together (release workflow).
 # release-arches: x86_64 aarch64
+# release-tag: appimage-tools-v3
 id: org.flatpark.Prebuilt.AppimageTools
 runtime: org.freedesktop.Platform
 runtime-version: "26.08"

@@ -78,11 +78,27 @@ copy on every user's disk and re-download it per app.
 
 ## Cutting a release
 
-Run the `release` workflow (workflow_dispatch) with a tag (e.g. `ayatana-v1`,
-`opencv-imgproc-v1`) and the manifest to build. The tag goes on the commit that
-was built, so the workflow can run on a PR's branch to test the real archive
-before merge; a release nothing pins yet can be deleted with its tag and cut
-again. A release no package or stack pins any more is deleted with its tag.
+Releases are cut from `main` only, and each manifest declares its own on a
+`# release-tag: <name>-v<N>` line (e.g. `ayatana-v3`, `opencv-imgproc-v3`). The
+`release` workflow does the rest:
+
+- **On a pull request** it builds every stack the PR changes (its manifest or
+  `patches/<stack>/`) whose release-tag is new, for every declared arch, and
+  uploads the archives as workflow artifacts. Test the real archive from there
+  before merging (`gh run download <run-id> -n <stack>@<arch>`). Nothing is
+  released. A changed stack whose release-tag already exists gets a warning:
+  merging it cuts no release, which is right only for a change that leaves the
+  archive alone, such as a comment.
+- **On a push to `main`** it releases every stack whose release-tag does not
+  exist yet, and tags the commit of `main` it built. So a PR that changes a
+  stack bumps its release-tag, and merging it is what cuts the release; the
+  tag always lands on `main`, never on a PR branch that squash merging leaves
+  behind. Running the workflow by hand on `main` does the same, to retry a
+  release that failed.
+
+A release nothing pins yet that turns out wrong is deleted with its tag; the
+next push to `main` (or a manual run) cuts it again. A release no package or
+stack pins any more is deleted with its tag.
 
 Every manifest declares its arches on a `# release-arches:` line (default
 `x86_64 aarch64`). A stack with no machine code (`noto-fonts`) declares
@@ -108,4 +124,6 @@ in the new base — and `ffmpeg-full` lost `libvpx.so.11`.
 
 Some stacks build against another stack's release (e.g. `wemeet-screenshare-hook`
 consumes `opencv-imgproc` for OpenCV headers): cut the dependency's release
-first, pin its archive URL + sha256 in the dependent manifest, then cut that one.
+first, then pin its archive URL + sha256 in the dependent manifest in a PR of
+its own. One PR cannot bump both, since the dependent builds before the
+dependency's release exists.

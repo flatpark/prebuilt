@@ -41,6 +41,7 @@
 # No machine code: one noarch archive (noto-fonts-<tag>-noarch.tar.xz) serves
 # every arch and runtime; the release workflow builds it once.
 # release-arches: noarch
+# release-tag: noto-fonts-v1
 id: org.flatpark.Prebuilt.NotoFonts
 runtime: org.freedesktop.Platform
 runtime-version: "26.08"

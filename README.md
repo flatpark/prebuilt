@@ -16,6 +16,10 @@ git tag + commit) and carries the patches verbatim, so a release can be
 reproduced and audited from the tag alone. Release notes name the workflow run
 and commit that produced the artifact.
 
+`main` is linear: pull requests are squash-merged, never merged with a merge
+commit, and releases are cut only from `main`, so every release tag
+points at a commit of `main`.
+
 Every stack is built with `no-debuginfo: true` **and** `strip: true`. The first
 alone only suppresses the `.Debug` extension — it leaves the DWARF inside each
 library, which then travels in the archive and, for a stack consumed as an
@@ -108,7 +112,7 @@ creates the release only when every arch succeeded, with all archives at once.
 The workflow refuses a tag that already exists: a release is never extended
 with another arch later, because a later build would come from whatever the tag
 points at and could name a different base than the archives already there. To
-add an arch, add it to the line and cut a new tag. A stack that pins another
+add an arch, add it to the line and bump `# release-tag:`. A stack that pins another
 stack's archive can only list the arches that dependency is published for.
 Rebuild whenever the target runtime major bumps or a stack component is updated; consuming manifests pin the
 archive by sha256 and migrate explicitly. Every stack gets re-cut on a runtime

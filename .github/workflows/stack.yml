@@ -1,0 +1,171 @@
+name: stack
+# Builds one manifest for every arch it declares and, when `publish` is set,
+# cuts its release. Called by release.yml; never run on its own.
+#
+# One call cuts one release: every arch is built from the same commit, and the
+# release is created only after all of them succeed, with all archives at once.
+# A release is never appended to later, so its tag, its manifest and every
+# archive in it always agree.
+on:
+  workflow_call:
+    inputs:
+      manifest:
+        required: true
+        type: string
+      publish:
+        required: true
+        type: boolean
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.m.outputs.tag }}
+      runtime: ${{ steps.m.outputs.runtime }}
+      rtv: ${{ steps.m.outputs.rtv }}
+      sdk: ${{ steps.m.outputs.sdk }}
+      stackdir: ${{ steps.m.outputs.stackdir }}
+      plat: ${{ steps.m.outputs.plat }}
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Runtime/SDK and the archive naming are derived from the manifest itself,
+      # so this one workflow serves every stack (GNOME- or freedesktop-based)
+      # without per-stack inputs. The tag comes from the manifest's required
+      # `# release-tag:` line and the arches from its `# release-arches:` line.
+      - name: Parse manifest
+        id: m
+        run: |
+          set -euo pipefail
+          python3 - "${{ inputs.manifest }}" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, re, sys, os
+          text = open(sys.argv[1]).read()
+          def val(key):
+              mo = re.search(r'(?m)^%s:\s*(.+?)\s*$' % re.escape(key), text)
+              return mo.group(1).strip().strip('\'"') if mo else ''
+          runtime = val('runtime')
+          rtv     = val('runtime-version')
+          sdk     = val('sdk')
+          stackdir = os.path.basename(sys.argv[1])[:-4]  # strip .yml
+          plat = 'fd' if 'freedesktop' in runtime else 'gnome' if 'gnome' in runtime else runtime.split('.')[1].lower()
+          mo = re.search(r'(?m)^#\s*release-tag:\s*(\S+)\s*$', text)
+          if not mo:
+              sys.exit(f"{sys.argv[1]}: missing '# release-tag: ...' line")
+          tag = mo.group(1)
+          mo = re.search(r'(?m)^#\s*release-arches:\s*(.+?)\s*$', text)
+          if not mo:
+              sys.exit(f"{sys.argv[1]}: missing '# release-arches: ...' line")
+          arches = mo.group(1).split()
+          # `noarch` is for a stack with no machine code (fonts, data): it is
+          # built once, and its archive name carries neither a base nor an
+          # arch, so every app on any runtime and arch pins the same file.
+          runners = {'x86_64': 'ubuntu-latest', 'aarch64': 'ubuntu-24.04-arm', 'noarch': 'ubuntu-latest'}
+          bad = [a for a in arches if a not in runners]
+          if bad or not arches:
+              sys.exit(f"{sys.argv[1]}: unknown release-arches {bad or arches}")
+          if 'noarch' in arches and len(arches) > 1:
+              sys.exit(f"{sys.argv[1]}: noarch cannot be combined with other release-arches")
+          matrix = {'include': [{'arch': a, 'runner': runners[a]} for a in arches]}
+          print(f"tag={tag}")
+          print(f"runtime={runtime}")
+          print(f"rtv={rtv}")
+          print(f"sdk={sdk}")
+          print(f"stackdir={stackdir}")
+          print(f"plat={plat}")
+          print(f"matrix={json.dumps(matrix)}")
+          PY
+
+      - name: Tag must be new
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.m.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1 \
+             || git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
+            echo "::error::$TAG already exists. Bump '# release-tag:' in ${{ inputs.manifest }}; a release is never extended or replaced." >&2
+            exit 1
+          fi
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: true
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    # Each arch builds natively. The arm image takes apt from ports.ubuntu.com.
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install flatpak-builder
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+
+      - name: Install runtime + SDK
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub \
+            "${{ needs.plan.outputs.sdk }}//${{ needs.plan.outputs.rtv }}" \
+            "${{ needs.plan.outputs.runtime }}//${{ needs.plan.outputs.rtv }}"
+
+      - name: Build stack
+        run: flatpak-builder --user --force-clean --disable-rofiles-fuse builddir "${{ inputs.manifest }}"
+
+      - name: Pack
+        run: |
+          set -euo pipefail
+          stackdir="${{ needs.plan.outputs.stackdir }}"
+          tag="${{ needs.plan.outputs.tag }}"
+          if [ "${{ matrix.arch }}" = noarch ]; then
+            name="$stackdir-$tag-noarch.tar.xz"
+          else
+            name="$stackdir-$tag-${{ needs.plan.outputs.plat }}-${{ needs.plan.outputs.rtv }}-${{ matrix.arch }}.tar.xz"
+          fi
+          # Single top-level dir so flatpak-builder's default strip-components=1
+          # leaves lib/... at the extraction root.
+          mv builddir/files "$stackdir"
+          # Deterministic-ish tar: sorted names, fixed owner.
+          XZ_OPT=-T0 tar --sort=name --owner=0 --group=0 --numeric-owner -cJf "$name" "$stackdir"
+          sha256sum "$name" | tee "$name.sha256"
+          mkdir out && mv "$name" "$name.sha256" out/
+
+      # On a PR this artifact is the archive to test before merging:
+      # `gh run download <run-id> -n <artifact>`.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.stackdir }}@${{ matrix.arch }}
+          path: out/
+          if-no-files-found: error
+
+  release:
+    if: inputs.publish
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ needs.plan.outputs.stackdir }}@*
+          path: out
+          merge-multiple: true
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          arches="$(echo '${{ needs.plan.outputs.matrix }}' | jq -r '[.include[].arch] | join(", ")')"
+          if [ "$arches" = noarch ]; then
+            slug="any runtime"
+          else
+            slug="${{ needs.plan.outputs.plat }}-${{ needs.plan.outputs.rtv }}"
+          fi
+          # Only ever called on main, so the tag lands on a commit of main.
+          gh release create "$TAG" \
+            --target "${{ github.sha }}" \
+            out/* \
+            --title "${{ needs.plan.outputs.stackdir }} $TAG ($slug: $arches)" \
+            --notes "Built from ${{ inputs.manifest }} by workflow run ${{ github.run_id }} from commit ${{ github.sha }}, for $arches. Exact sources, pins and patches: ${{ inputs.manifest }} at this tag."

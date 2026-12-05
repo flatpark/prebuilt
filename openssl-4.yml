@@ -29,6 +29,7 @@
 
 # Every release of this stack is cut for these arches together (release workflow).
 # release-arches: x86_64 aarch64
+# release-tag: openssl-4-v1
 id: org.flatpark.Prebuilt.OpenSSL4
 runtime: org.freedesktop.Platform
 runtime-version: "26.08"

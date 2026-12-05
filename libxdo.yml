@@ -21,6 +21,7 @@
 
 # Every release of this stack is cut for these arches together (release workflow).
 # release-arches: x86_64 aarch64
+# release-tag: libxdo-v2
 id: org.flatpark.Prebuilt.Libxdo
 runtime: org.gnome.Platform
 runtime-version: "51"

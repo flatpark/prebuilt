@@ -1,0 +1,101 @@
+# libvips, prebuilt against the runtime's GLib for FlatPark apps.
+#
+# Why this exists: sharp, the Node image library, ships its own prebuilt
+# libvips-cpp.so.42 in releases before 0.33. That library links GLib statically
+# and exports every g_* symbol. Inside an Electron app the runtime's
+# libglib/libgobject are already loaded for GTK, so the process ends up with
+# two GObject type systems: some calls bind to the runtime's, some stay in the
+# copy inside libvips, and the first image operation aborts with
+#
+#   VipsObject* vips::VObject::get_object() const: assertion failed:
+#   (!vobject || VIPS_IS_OBJECT( vobject ))
+#
+# sharp's own binding (sharp-*.node) also calls g_object_ref,
+# g_type_check_instance_is_a and friends directly. A libvips that hides its
+# GLib (as sharp >= 0.33 ships) would leave those calls on the runtime's GLib
+# while the objects live in the hidden copy, so it is no way out. The fix is a
+# libvips that links the runtime's GLib dynamically, so the process has exactly
+# one. First consumer: com.kingsoft.xiezuo (sharp 0.32.6, Electron 22).
+# A Debian libvips works too, but its loaders pull matio, cfitsio and OpenEXR,
+# and through them hdf5, curl-gnutls, krb5, ldap and sasl: 24 packages, plus a
+# libstdc++ newer than such apps bundle.
+#
+# Version: 8.17 is the newest line whose ABI old sharp bindings still accept.
+# 8.18 renumbered VipsInterpretation, and sharp 0.32 then fails every colour
+# conversion with "colourspace: parameter space not set". Do not bump this
+# stack to 8.18 or later without retesting an old sharp against it.
+#
+# Scope is deliberately narrow: libvips.so.42 and libvips-cpp.so.42, with the
+# loaders whose libraries the runtime already has (JPEG, PNG, WebP, TIFF, GIF
+# load, EXIF, lcms2 colour management) and nothing that would need a library
+# from elsewhere. Every other feature is off, including GIF save (cgif is not
+# in the runtime), SVG, HEIF and JPEG XL; widen the options here and bump the
+# release-tag if a consumer needs more. No headers, no vips CLI tools, no
+# translations.
+#
+# Consumed as extra-data. The archive carries a bare lib/. A sharp consumer
+# puts both libraries in sharp's vendor/<version>/<platform>/lib/ directory,
+# replacing the bundled libvips-cpp.so.42: sharp-*.node has a DT_RPATH there,
+# and DT_RPATH also covers libvips-cpp's own DT_NEEDED on libvips.so.42. No
+# LD_PRELOAD or LD_LIBRARY_PATH is needed. libvips-cpp needs GLIBCXX_3.4.30
+# (GCC 12), so a libstdc++ an app bundles from GCC 12 or later still loads it;
+# xiezuo's is GCC 13 (libstdc++.so.6.0.32).
+
+# Every release of this stack is cut for these arches together (release workflow).
+# release-arches: x86_64 aarch64
+# release-tag: libvips-v1
+id: org.flatpark.Prebuilt.Libvips
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: /usr/bin/true
+build-options:
+  # no-debuginfo suppresses the .Debug extension but does NOT strip: on its own
+  # it leaves full DWARF inside every library in the archive. Strip explicitly.
+  # A consumer that needs symbols rebuilds from this manifest at its release tag.
+  no-debuginfo: true
+  strip: true
+cleanup:
+  - /bin
+  - /include
+  - /lib/pkgconfig
+  - /lib/*.so
+  - /share
+
+modules:
+  - name: libvips
+    buildsystem: meson
+    config-opts:
+      - --libdir=lib
+      - --buildtype=release
+      # Turn every optional dependency off, then enable only what the runtime
+      # provides. A feature left on auto would link whatever the SDK happens to
+      # carry and change the closure silently on a runtime bump.
+      - -Dauto_features=disabled
+      - -Dcplusplus=true
+      - -Ddeprecated=true
+      - -Dexamples=false
+      - -Dmodules=disabled
+      - -Dintrospection=disabled
+      - -Djpeg=enabled
+      - -Dpng=enabled
+      - -Dwebp=enabled
+      - -Dtiff=enabled
+      - -Dlcms=enabled
+      - -Dexif=enabled
+      - -Dzlib=enabled
+      - -Dhighway=enabled
+      - -Dnsgif=true
+      - -Dppm=true
+      - -Danalyze=true
+      - -Dradiance=true
+    sources:
+      - type: archive
+        url: https://github.com/libvips/libvips/releases/download/v8.17.3/vips-8.17.3.tar.xz
+        sha256: 41e9a1439cd57dcc6d4435a085e2cfe181d9da1962fa84a484f09e8b536e4b77
+      # The 26.08 SDK's glibc (2.44) has free_sized(), so GLib's g_free()
+      # becomes an expression-like macro, and VIPS_FREEF's `(void) F((S))`
+      # then fails to compile ("void value not ignored"). Upstream fixed it in
+      # 8.18.1; no 8.17 release has the fix.
+      - type: patch
+        path: patches/libvips/libvips-0001-memory-fix-VIPS_FREEF-for-expression-like-macros.patch

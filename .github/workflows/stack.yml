@@ -28,7 +28,7 @@ jobs:
       plat: ${{ steps.m.outputs.plat }}
       matrix: ${{ steps.m.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Runtime/SDK and the archive naming are derived from the manifest itself,
       # so this one workflow serves every stack (GNOME- or freedesktop-based)
@@ -96,7 +96,7 @@ jobs:
     # Each arch builds natively. The arm image takes apt from ports.ubuntu.com.
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install flatpak-builder
         run: |
@@ -133,7 +133,7 @@ jobs:
 
       # On a PR this artifact is the archive to test before merging:
       # `gh run download <run-id> -n <artifact>`.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ needs.plan.outputs.stackdir }}@${{ matrix.arch }}
           path: out/
@@ -144,7 +144,7 @@ jobs:
     needs: [plan, build]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: ${{ needs.plan.outputs.stackdir }}@*
           path: out

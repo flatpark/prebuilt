@@ -1,0 +1,158 @@
+# ImageMagick and LibRaw command-line tools, prebuilt for FlatPark apps.
+#
+# Apps that preview or convert images shell out to `magick` (or the IM6 name
+# `convert`) for the formats their own decoders lack: Photoshop PSD/PSB,
+# camera RAW, HEIC, JPEG XL, JPEG 2000. Others run LibRaw's sample programs
+# directly: `raw-identify` for RAW metadata, `simple_dcraw -e` for the
+# embedded preview, `dcraw_emu` for a full decode. Neither runtime ships
+# either. First consumer: io.github.lgse.Strata, whose preview helper looks
+# for these by name (lgse/strata docs/packaging.md, Flatpak section).
+#
+# LibRaw is in this stack rather than its own because ImageMagick's RAW coder
+# links it, and the two only work as a pair here. A split stack, the way
+# leptonica and tesseract are split, relies on the consumer putting both lib/
+# directories on LD_LIBRARY_PATH. That fails for a consumer like Strata, which
+# runs the tools in a sub-sandbox (org.freedesktop.portal.Flatpak, spawned
+# with a cleared environment), and it would take two release cycles for every
+# LibRaw bump. LibRaw adds about 1 MB.
+#
+# Everything is linked statically into the executables, so the archive needs
+# no LD_LIBRARY_PATH and no RPATH: each binary's DT_NEEDED is runtime
+# libraries only, and it runs from wherever it is unpacked, in any
+# environment. ImageMagick is built with --enable-zero-configuration (its XML
+# configuration compiled in) and --without-modules (every coder in the
+# binary), so it reads no files of its own at run time either. That is also
+# why no shared libraries or headers ship: a consumer that links libMagick or
+# libraw needs a different build of this stack.
+#
+# Coders: every optional ImageMagick delegate is listed below, on only where
+# org.freedesktop.Platform//26.08 carries the library (and LibRaw, built
+# here), so a runtime bump cannot silently change the set. OpenMP is off in
+# both: a preview helper running under prlimit wants one predictable thread,
+# and the caller decides about parallelism.
+
+# Every release of this stack is cut for these arches together (release workflow).
+# release-arches: x86_64 aarch64
+# release-tag: imagemagick-v1
+id: org.flatpark.Prebuilt.Imagemagick
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: /usr/bin/true
+build-options:
+  # no-debuginfo suppresses the .Debug extension but does NOT strip: on its own
+  # it leaves full DWARF inside the binary. Strip explicitly. A consumer that
+  # needs symbols rebuilds from this manifest at its release tag.
+  no-debuginfo: true
+  strip: true
+
+modules:
+  - name: libraw
+    buildsystem: autotools
+    build-options:
+      env:
+        # half_mt is a C sample; linking it against the static (C++) libraw
+        # needs the C++ runtime spelled out.
+        LIBS: -lstdc++
+    config-opts:
+      - --disable-shared
+      - --enable-static
+      - --disable-openmp
+      - --enable-jpeg
+      - --enable-zlib
+      - --enable-lcms
+      # The sample programs (raw-identify, simple_dcraw, dcraw_emu) are what
+      # this stack ships; with --disable-shared they link libraw statically.
+      - --enable-examples
+    sources:
+      # The release tarball carries the generated configure; the git tag does not.
+      - type: archive
+        url: https://www.libraw.org/data/LibRaw-0.22.3.tar.gz
+        sha256: 789f3c33466210a1a0907f747a97c715d21bbf4af712f257fcbbd90111b227e4
+
+  - name: imagemagick
+    buildsystem: autotools
+    build-options:
+      env:
+        # libraw.a is C++ and needs lcms2, libjpeg and zlib. Name them for the
+        # static link here: `pkg-config --static` would also hand out the
+        # private Cflags of runtime libraries (openjp2's -DOPJ_STATIC) and hide
+        # the very symbols the link needs from their shared copies.
+        LIBS: -lstdc++ -lm -llcms2 -ljpeg -lz
+    config-opts:
+      - --disable-shared
+      - --enable-static
+      - --without-modules
+      - --enable-zero-configuration
+      - --disable-openmp
+      - --disable-docs
+      - --disable-dependency-tracking
+      - --without-magick-plus-plus
+      - --without-perl
+      # The ImageMagick defaults: 16-bit quantum, HDRI on.
+      - --with-quantum-depth=16
+      - --enable-hdri
+      # On: in the runtime (or LibRaw, above).
+      - --with-raw
+      - --with-heic
+      - --with-jxl
+      - --with-openjp2
+      - --with-webp
+      - --with-tiff
+      - --with-png
+      - --with-jpeg
+      - --with-lcms
+      - --with-rsvg
+      - --with-xml
+      - --with-zlib
+      - --with-zstd
+      - --with-lzma
+      - --with-bzlib
+      - --with-freetype
+      - --with-fontconfig
+      # Off: not in the runtime, or not wanted in a converter.
+      - --without-x
+      - --without-gslib
+      - --without-gvc
+      - --without-wmf
+      - --without-djvu
+      - --without-openexr
+      - --without-fftw
+      - --without-fpx
+      - --without-jbig
+      - --without-lqr
+      - --without-raqm
+      - --without-pango
+      - --without-flif
+      - --without-uhdr
+      - --without-dmr
+      - --without-zip
+      - --without-tcmalloc
+      - --without-jemalloc
+      - --without-umem
+    sources:
+      - type: git
+        url: https://github.com/ImageMagick/ImageMagick.git
+        tag: 7.1.2-39
+        commit: 78c281cbc555634425fc09879061b6529f5201c7
+
+  # Keep the four commands and the licences; drop the static libraries,
+  # headers, pkg-config files, man pages and ImageMagick's other IM6-name
+  # links. `convert` stays: callers written for IM6 look for it.
+  - name: trim
+    buildsystem: simple
+    build-commands:
+      - |
+        set -eu
+        cd "${FLATPAK_DEST}"
+        find . -mindepth 1 -maxdepth 1 ! -name bin ! -name share -exec rm -rf {} +
+        find share -mindepth 1 -maxdepth 1 ! -name licenses -exec rm -rf {} +
+        cd bin
+        keep="magick convert raw-identify simple_dcraw dcraw_emu"
+        for f in *; do
+            case " $keep " in *" $f "*) ;; *) rm -rf "$f" ;; esac
+        done
+        for f in $keep; do
+            [ -x "$f" ] || { echo "trim: missing bin/$f" >&2; exit 1; }
+        done
+    sources: []

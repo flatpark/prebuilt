@@ -1,0 +1,60 @@
+# ffmpegthumbnailer, prebuilt for FlatPark apps.
+#
+# A small command-line tool that seeks into a video and writes one frame as a
+# PNG or JPEG thumbnail, much faster than an equivalent `ffmpeg` invocation
+# because it decodes only around the seek point. File managers and media
+# browsers run it for video thumbnails, and neither runtime ships it. First
+# consumer: io.github.lgse.Strata, whose preview helper prefers it over its
+# FFmpeg fallback (lgse/strata docs/packaging.md, Flatpak section).
+#
+# The archive ships one file, bin/ffmpegthumbnailer, with libffmpegthumbnailer
+# linked in statically: its DT_NEEDED is the runtime's libav*, libpng and
+# libjpeg only, so it runs from wherever it is unpacked, with no
+# LD_LIBRARY_PATH (a consumer may run it with a cleared environment, as Strata
+# does from a portal sub-sandbox). No shared library, headers or GIO support.
+# Decoding uses the runtime's FFmpeg, codecs-extra included where installed.
+
+# Every release of this stack is cut for these arches together (release workflow).
+# release-arches: x86_64 aarch64
+# release-tag: ffmpegthumbnailer-v1
+id: org.flatpark.Prebuilt.Ffmpegthumbnailer
+runtime: org.freedesktop.Platform
+runtime-version: "26.08"
+sdk: org.freedesktop.Sdk
+command: /usr/bin/true
+build-options:
+  # no-debuginfo suppresses the .Debug extension but does NOT strip: on its own
+  # it leaves full DWARF inside the binary. Strip explicitly. A consumer that
+  # needs symbols rebuilds from this manifest at its release tag.
+  no-debuginfo: true
+  strip: true
+
+modules:
+  - name: ffmpegthumbnailer
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DENABLE_SHARED=OFF
+      - -DENABLE_STATIC=ON
+      - -DENABLE_TESTS=OFF
+      - -DENABLE_GIO=OFF
+      - -DENABLE_THUMBNAILER=OFF
+    sources:
+      - type: git
+        url: https://github.com/dirkvdb/ffmpegthumbnailer.git
+        tag: v2.4.3
+        commit: becb1f1b6563529bc7ec70acc8adb8b3ad5e59a9
+
+  # Keep the binary and its licence; drop the static library, header,
+  # pkg-config file and man page.
+  - name: trim
+    buildsystem: simple
+    build-commands:
+      - |
+        set -eu
+        cd "${FLATPAK_DEST}"
+        find . -mindepth 1 -maxdepth 1 ! -name bin ! -name share -exec rm -rf {} +
+        find share -mindepth 1 -maxdepth 1 ! -name licenses -exec rm -rf {} +
+        find bin -mindepth 1 ! -name ffmpegthumbnailer -exec rm -rf {} +
+        [ -x bin/ffmpegthumbnailer ] || { echo "trim: missing bin/ffmpegthumbnailer" >&2; exit 1; }
+    sources: []

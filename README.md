@@ -34,7 +34,6 @@ rebuilding from the manifest at the tag, not by shipping them to every user.
 | `mpv-stack` | libXpresent 1.0.2, libass 0.17.3, libplacebo v7.360.1, mpv v0.41.0 (`libmpv.so.2` **and** the `mpv` command-line player; Wayland, X11 and DRM output) | `org.gnome.Sdk//51` | Apps that play video with mpv — `dk.nikse.subtitleedit` (dlopens libmpv for the video preview), `site.harbor.Harbor.Beta` (embeds libmpv, and spawns `mpv` for thumbnails, clip encoding and multiview) |
 | `libxdo` | libxdo from xdotool 3.20211022.1, shared library only (soname `libxdo.so.3`) — no headers, no `xdotool` CLI | `org.gnome.Sdk//51` | Apps that link libxdo for X11 input automation (the enigo crate), e.g. `io.github.thewh1teagle.vibe` |
 | `opencv-imgproc` | OpenCV 4.13.0 (core + imgproc), dev-complete (libs + headers + CMake/pkg-config); no `share/opencv4` cascade data | `org.freedesktop.Sdk//26.08` | `wemeet-screenshare-hook` builds against it; `com.tencent.wemeet` ships it as **extra-data** because the hook `dlopen`s OpenCV by unversioned soname |
-| `openssl-1.1-compat` | OpenSSL 1.1.1w shared libraries only (`libssl.so.1.1`, `libcrypto.so.1.1`) — no headers, runtime shim | `org.freedesktop.Sdk//26.08` | Legacy payloads whose bundled runtime predates OpenSSL 3 support (e.g. self-contained .NET 5) — **1.1.1 is EOL, see the manifest header** |
 | `openssl-4` | OpenSSL 4.1.1 shared libraries only (`libssl.so.4`, `libcrypto.so.4`) — no headers, no CLI, no provider modules; uses the runtime's CA store in `/etc/pki/tls` but ships its own `etc/openssl.cnf` (consumers set `OPENSSL_CONF`; the runtime's loads an engine OpenSSL 4 lacks) | `org.freedesktop.Sdk//26.08` | Payloads linked on a host with OpenSSL 4, which the runtimes (OpenSSL 3) lack — `com.pocoguy.Muse`. **Consumed as extra-data**, see below |
 | `wemeet-screenshare-hook` | libportal 0.9.1 + xuwd1/wemeet-wayland-screenshare `libhook.so` (built against `opencv-imgproc`; OpenCV not shipped but **dlopen'd at runtime**, so the app must also ship `opencv-imgproc`) | `org.freedesktop.Sdk//26.08` | `com.tencent.wemeet` (XWayland screen-share hook) |
 | `krb5-gss` | MIT krb5 1.22.1, the load-time closure of `libgssapi_krb5.so.2` and nothing else (`libkrb5`, `libk5crypto`, `libcom_err`, `libkrb5support`) — no KDC/kadmin libraries, no plugin tree, no headers | `org.freedesktop.Sdk//26.08` | Payloads bundling a Qt built with the GSSAPI feature, whose `libQt6Network` then hard-links `libgssapi_krb5.so.2` — `com.interactivebrokers.ibkrdesktop`. **Consumed as extra-data**, see below |
@@ -61,7 +60,7 @@ A stack can be consumed either way, and the choice decides where the bytes live:
   it becomes part of the app's OSTree commit and is stored in FlatPark's own
   repository. Content-addressed storage means a stack shared by many apps is
   held once; `ayatana-stack` is one object set for fourteen apps.
-- **`type: extra-data`** (`krb5-gss`, `openssl-1.1-compat`, `openssl-4`, `opencv-imgproc`, and the
+- **`type: extra-data`** (`krb5-gss`, `openssl-4`, `opencv-imgproc`, and the
   ffmpeg and OCR stacks: `ffmpeg-full`, `leptonica`, `tesseract`, `uchardet`, `sevenzip`, `sql-clients`,
   `appimage-tools`, `poppler-glib`, `cups-client`, `noto-fonts`, `libvips`,
   `imagemagick`, `ffmpegthumbnailer`) —

@@ -60,7 +60,7 @@ jobs:
           # `noarch` is for a stack with no machine code (fonts, data): it is
           # built once, and its archive name carries neither a base nor an
           # arch, so every app on any runtime and arch pins the same file.
-          runners = {'x86_64': 'ubuntu-latest', 'aarch64': 'ubuntu-24.04-arm', 'noarch': 'ubuntu-latest'}
+          runners = {'x86_64': 'ubuntu-latest', 'aarch64': 'ubuntu-26.04-arm', 'noarch': 'ubuntu-latest'}
           bad = [a for a in arches if a not in runners]
           if bad or not arches:
               sys.exit(f"{sys.argv[1]}: unknown release-arches {bad or arches}")

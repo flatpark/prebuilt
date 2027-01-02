@@ -60,11 +60,11 @@ modules:
       - type: archive
         only-arches: [x86_64]
         url: https://github.com/flatpark/prebuilt/releases/download/leptonica-v3/leptonica-leptonica-v3-gnome-51-x86_64.tar.xz
-        sha256: PLACEHOLDER_SHA256_LEPTONICA_V3_X86_64
+        sha256: 2c6256e11f3ae0aebc86dac112069dd3c3ec98d3bad6e9b7977532e09454313e
       - type: archive
         only-arches: [aarch64]
         url: https://github.com/flatpark/prebuilt/releases/download/leptonica-v3/leptonica-leptonica-v3-gnome-51-aarch64.tar.xz
-        sha256: PLACEHOLDER_SHA256_LEPTONICA_V3_AARCH64
+        sha256: 06d073aabae877fdc32d22d696587cacc2a7e13572f7023f10e41c2e5b45049c
 
   - name: tesseract
     buildsystem: cmake-ninja
